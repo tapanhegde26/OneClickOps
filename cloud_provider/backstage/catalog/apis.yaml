@@ -1,0 +1,150 @@
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: ssm-infrastructure-api
+  description: REST API for infrastructure provisioning and management
+  tags:
+    - rest
+    - openapi
+    - infrastructure
+  links:
+    - url: http://localhost:8022/api/docs
+      title: OpenAPI Documentation
+      icon: docs
+spec:
+  type: openapi
+  lifecycle: production
+  owner: platform-team
+  system: ssm-platform
+  definition: |
+    openapi: 3.0.0
+    info:
+      title: SSM Infrastructure API
+      version: 2.0.0
+      description: Self-Service Model Platform API for multi-cloud infrastructure provisioning
+    servers:
+      - url: http://localhost:8022/api/v1
+    paths:
+      /auth/login:
+        post:
+          summary: User login
+          tags: [Authentication]
+          requestBody:
+            required: true
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    username:
+                      type: string
+                    password:
+                      type: string
+          responses:
+            '200':
+              description: Login successful
+      /infrastructure:
+        post:
+          summary: Create infrastructure
+          tags: [Infrastructure]
+          security:
+            - bearerAuth: []
+          requestBody:
+            required: true
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/CreateInfrastructureRequest'
+          responses:
+            '202':
+              description: Infrastructure creation queued
+        get:
+          summary: List infrastructure
+          tags: [Infrastructure]
+          security:
+            - bearerAuth: []
+          responses:
+            '200':
+              description: List of infrastructure
+      /infrastructure/{id}:
+        get:
+          summary: Get infrastructure details
+          tags: [Infrastructure]
+          security:
+            - bearerAuth: []
+          parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                type: string
+          responses:
+            '200':
+              description: Infrastructure details
+        delete:
+          summary: Delete infrastructure
+          tags: [Infrastructure]
+          security:
+            - bearerAuth: []
+          parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                type: string
+          responses:
+            '202':
+              description: Deletion queued
+      /tasks/{id}:
+        get:
+          summary: Get task status
+          tags: [Tasks]
+          security:
+            - bearerAuth: []
+          parameters:
+            - name: id
+              in: path
+              required: true
+              schema:
+                type: string
+          responses:
+            '200':
+              description: Task status
+      /catalog/templates:
+        get:
+          summary: List environment templates
+          tags: [Catalog]
+          security:
+            - bearerAuth: []
+          responses:
+            '200':
+              description: List of templates
+    components:
+      securitySchemes:
+        bearerAuth:
+          type: http
+          scheme: bearer
+          bearerFormat: JWT
+      schemas:
+        CreateInfrastructureRequest:
+          type: object
+          required:
+            - customer_name
+            - environment_name
+            - environment_size
+          properties:
+            cloud_provider:
+              type: string
+              enum: [aws, azure, gcp]
+              default: aws
+            customer_name:
+              type: string
+            environment_name:
+              type: string
+            environment_type:
+              type: string
+              enum: [dev, qa, stage, uat, prod]
+            environment_size:
+              type: string
+              enum: [small, medium, large]

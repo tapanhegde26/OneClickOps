@@ -1,0 +1,155 @@
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ssm-api
+  description: SSM Platform REST API for infrastructure provisioning
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+    github.com/project-slug: org/ssm-platform
+  tags:
+    - python
+    - fastapi
+    - api
+  links:
+    - url: http://localhost:8022/api/docs
+      title: API Documentation
+      icon: docs
+    - url: http://localhost:8022/health
+      title: Health Check
+      icon: dashboard
+spec:
+  type: service
+  lifecycle: production
+  owner: platform-team
+  system: ssm-platform
+  providesApis:
+    - ssm-infrastructure-api
+  dependsOn:
+    - resource:redis
+    - resource:vault
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ssm-worker
+  description: Celery worker for async infrastructure tasks
+  tags:
+    - python
+    - celery
+    - worker
+spec:
+  type: service
+  lifecycle: production
+  owner: platform-team
+  system: ssm-platform
+  dependsOn:
+    - component:ssm-api
+    - resource:redis
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ssm-scheduler
+  description: Celery beat scheduler for periodic tasks
+  tags:
+    - python
+    - celery
+    - scheduler
+spec:
+  type: service
+  lifecycle: production
+  owner: platform-team
+  system: ssm-platform
+  dependsOn:
+    - resource:redis
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: redis
+  description: Redis for caching and message broker
+  tags:
+    - redis
+    - cache
+    - broker
+spec:
+  type: cache
+  owner: platform-team
+  system: ssm-platform
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: vault
+  description: HashiCorp Vault for secret management
+  tags:
+    - vault
+    - secrets
+    - security
+spec:
+  type: secret-store
+  owner: platform-team
+  system: ssm-platform
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: argocd
+  description: ArgoCD for GitOps deployments
+  tags:
+    - argocd
+    - gitops
+    - kubernetes
+  links:
+    - url: https://argocd.example.com
+      title: ArgoCD Dashboard
+      icon: dashboard
+spec:
+  type: service
+  lifecycle: production
+  owner: platform-team
+  system: gitops
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: prometheus
+  description: Prometheus for metrics collection
+  tags:
+    - prometheus
+    - metrics
+    - monitoring
+spec:
+  type: service
+  lifecycle: production
+  owner: platform-team
+  system: observability
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: grafana
+  description: Grafana for metrics visualization
+  tags:
+    - grafana
+    - dashboards
+    - visualization
+  links:
+    - url: http://localhost:3001
+      title: Grafana Dashboard
+      icon: dashboard
+spec:
+  type: service
+  lifecycle: production
+  owner: platform-team
+  system: observability
+  dependsOn:
+    - component:prometheus

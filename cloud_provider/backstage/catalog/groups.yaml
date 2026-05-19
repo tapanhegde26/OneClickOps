@@ -1,0 +1,73 @@
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: platform-team
+  description: Platform Engineering Team
+spec:
+  type: team
+  profile:
+    displayName: Platform Engineering
+    email: platform-team@example.com
+  children: []
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: devops-team
+  description: DevOps Team
+spec:
+  type: team
+  profile:
+    displayName: DevOps
+    email: devops@example.com
+  children: []
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: developers
+  description: Development Teams
+spec:
+  type: team
+  profile:
+    displayName: Developers
+  children: []
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: admin
+  description: Platform Administrator
+spec:
+  profile:
+    displayName: Admin User
+    email: admin@example.com
+  memberOf: [platform-team]
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: devops-engineer
+  description: DevOps Engineer
+spec:
+  profile:
+    displayName: DevOps Engineer
+    email: devops@example.com
+  memberOf: [devops-team]
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: developer
+  description: Developer
+spec:
+  profile:
+    displayName: Developer
+    email: developer@example.com
+  memberOf: [developers]

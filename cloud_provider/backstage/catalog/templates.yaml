@@ -1,0 +1,257 @@
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: create-k8s-environment
+  title: Create Kubernetes Environment
+  description: Provision a new Kubernetes environment on AWS, Azure, or GCP
+  tags:
+    - kubernetes
+    - infrastructure
+    - self-service
+spec:
+  owner: platform-team
+  type: infrastructure
+
+  parameters:
+    - title: Environment Configuration
+      required:
+        - customerName
+        - environmentName
+        - environmentType
+        - cloudProvider
+      properties:
+        customerName:
+          title: Customer Name
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]*[a-z0-9]$'
+          description: Customer identifier (lowercase, alphanumeric with hyphens)
+          ui:autofocus: true
+        environmentName:
+          title: Environment Name
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]*[a-z0-9]$'
+          description: Environment identifier
+        environmentType:
+          title: Environment Type
+          type: string
+          enum:
+            - dev
+            - qa
+            - stage
+            - uat
+          enumNames:
+            - Development
+            - QA Testing
+            - Staging
+            - User Acceptance Testing
+          default: dev
+        cloudProvider:
+          title: Cloud Provider
+          type: string
+          enum:
+            - aws
+            - azure
+            - gcp
+          enumNames:
+            - Amazon Web Services (EKS)
+            - Microsoft Azure (AKS)
+            - Google Cloud Platform (GKE)
+          default: aws
+
+    - title: Sizing Configuration
+      required:
+        - environmentSize
+      properties:
+        environmentSize:
+          title: Environment Size
+          type: string
+          enum:
+            - small
+            - medium
+            - large
+          enumNames:
+            - Small (3 nodes)
+            - Medium (5 nodes)
+            - Large (8 nodes)
+          default: small
+        kubernetesVersion:
+          title: Kubernetes Version
+          type: string
+          enum:
+            - '1.28'
+            - '1.29'
+            - '1.30'
+          default: '1.29'
+        enableDatabase:
+          title: Enable Managed Database
+          type: boolean
+          default: true
+        databaseSize:
+          title: Database Size
+          type: string
+          enum:
+            - small
+            - medium
+            - large
+          default: small
+          ui:widget: select
+
+    - title: Lifecycle Configuration
+      properties:
+        ttlHours:
+          title: Time-to-Live (hours)
+          type: integer
+          minimum: 1
+          maximum: 720
+          description: Auto-cleanup after this many hours (leave empty for no TTL)
+        ownerEmail:
+          title: Owner Email
+          type: string
+          format: email
+          description: Email for notifications
+
+  steps:
+    - id: create-infrastructure
+      name: Create Infrastructure
+      action: http:backstage:request
+      input:
+        method: POST
+        path: /api/proxy/ssm-api/api/v1/infrastructure
+        headers:
+          Content-Type: application/json
+        body:
+          cloud_provider: ${{ parameters.cloudProvider }}
+          customer_name: ${{ parameters.customerName }}
+          environment_name: ${{ parameters.environmentName }}
+          environment_type: ${{ parameters.environmentType }}
+          environment_size: ${{ parameters.environmentSize }}
+          kubernetes_version: ${{ parameters.kubernetesVersion }}
+          enable_database: ${{ parameters.enableDatabase }}
+          database_size: ${{ parameters.databaseSize }}
+          ttl_hours: ${{ parameters.ttlHours }}
+          owner_email: ${{ parameters.ownerEmail }}
+
+    - id: log-result
+      name: Log Result
+      action: debug:log
+      input:
+        message: 'Infrastructure creation initiated for ${{ parameters.customerName }}-${{ parameters.environmentName }}'
+
+  output:
+    links:
+      - title: Track Progress
+        url: /api/proxy/ssm-api/api/v1/tasks/${{ steps['create-infrastructure'].output.body.task_id }}
+      - title: View in Catalog
+        url: /catalog/default/component/${{ parameters.customerName }}-${{ parameters.environmentName }}
+
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: create-dev-environment
+  title: Quick Dev Environment
+  description: Create a lightweight development environment with auto-cleanup
+  tags:
+    - kubernetes
+    - development
+    - quick-start
+spec:
+  owner: platform-team
+  type: infrastructure
+
+  parameters:
+    - title: Development Environment
+      required:
+        - customerName
+        - environmentName
+      properties:
+        customerName:
+          title: Customer/Project Name
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]*[a-z0-9]$'
+          ui:autofocus: true
+        environmentName:
+          title: Environment Name
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]*[a-z0-9]$'
+          default: dev
+        cloudProvider:
+          title: Cloud Provider
+          type: string
+          enum: [aws, azure, gcp]
+          default: aws
+        ttlHours:
+          title: Auto-cleanup After (hours)
+          type: integer
+          default: 72
+          minimum: 1
+          maximum: 168
+
+  steps:
+    - id: create-dev-env
+      name: Create Dev Environment
+      action: http:backstage:request
+      input:
+        method: POST
+        path: /api/proxy/ssm-api/api/v1/infrastructure
+        headers:
+          Content-Type: application/json
+        body:
+          cloud_provider: ${{ parameters.cloudProvider }}
+          customer_name: ${{ parameters.customerName }}
+          environment_name: ${{ parameters.environmentName }}
+          environment_type: dev
+          environment_size: small
+          ttl_hours: ${{ parameters.ttlHours }}
+
+  output:
+    links:
+      - title: Track Progress
+        url: /api/proxy/ssm-api/api/v1/tasks/${{ steps['create-dev-env'].output.body.task_id }}
+
+---
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: delete-environment
+  title: Delete Environment
+  description: Delete an existing Kubernetes environment
+  tags:
+    - kubernetes
+    - cleanup
+spec:
+  owner: platform-team
+  type: infrastructure
+
+  parameters:
+    - title: Environment to Delete
+      required:
+        - infrastructureId
+      properties:
+        infrastructureId:
+          title: Infrastructure ID
+          type: string
+          description: The ID of the infrastructure to delete
+        force:
+          title: Force Delete
+          type: boolean
+          default: false
+          description: Skip graceful shutdown and force deletion
+
+  steps:
+    - id: delete-infrastructure
+      name: Delete Infrastructure
+      action: http:backstage:request
+      input:
+        method: DELETE
+        path: /api/proxy/ssm-api/api/v1/infrastructure/${{ parameters.infrastructureId }}
+        headers:
+          Content-Type: application/json
+        body:
+          force: ${{ parameters.force }}
+
+  output:
+    links:
+      - title: Track Deletion
+        url: /api/proxy/ssm-api/api/v1/tasks/${{ steps['delete-infrastructure'].output.body.task_id }}

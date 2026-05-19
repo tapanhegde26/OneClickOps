@@ -1,0 +1,267 @@
+services:
+  # SSM Platform API (FastAPI)
+  ssm-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ssm-api
+    ports:
+      - "8022:8022"
+    environment:
+      - APP_NAME=OneClickOps
+      - APP_VERSION=2.0.0
+      - ENVIRONMENT=development
+      - DEBUG=true
+      - LOG_FORMAT=text
+      
+      # Redis
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      
+      # Vault
+      - VAULT_ADDR=http://vault:8200
+      - VAULT_TOKEN=dev-root-token
+      
+      # Auth
+      - JWT_SECRET=dev-jwt-secret-change-in-production
+      - JWT_EXPIRE_MINUTES=60
+      - AUTH_DISABLED=false
+      
+      # Rate Limiting
+      - RATE_LIMIT_REQUESTS=100
+      - RATE_LIMIT_WINDOW=60
+      
+      # Database
+      - DATABASE_URL=sqlite:///./ssm_platform.db
+      
+      # Observability
+      - PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus
+      - OTEL_SERVICE_NAME=ssm-api
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      
+      # GitOps
+      - ARGOCD_SERVER=http://argocd-server:8080
+    volumes:
+      - .:/app
+      - ./data:/app/data
+    depends_on:
+      - redis
+      - vault
+      - postgres
+    networks:
+      - ssm-network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8022 --reload
+    labels:
+      - "prometheus.scrape=true"
+      - "prometheus.port=8022"
+      - "prometheus.path=/metrics"
+
+  # Celery Worker
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ssm-celery-worker
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - VAULT_ADDR=http://vault:8200
+      - VAULT_TOKEN=dev-root-token
+      - LOG_FORMAT=text
+    volumes:
+      - .:/app
+    depends_on:
+      - redis
+      - vault
+    networks:
+      - ssm-network
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=4 -Q default,infrastructure,notifications
+
+  # Celery Beat (Scheduler)
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ssm-celery-beat
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    volumes:
+      - .:/app
+    depends_on:
+      - redis
+      - celery-worker
+    networks:
+      - ssm-network
+    command: celery -A app.tasks.celery_app beat --loglevel=info
+
+  # Flower (Celery Monitoring)
+  flower:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ssm-flower
+    ports:
+      - "5555:5555"
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    depends_on:
+      - redis
+      - celery-worker
+    networks:
+      - ssm-network
+    command: celery -A app.tasks.celery_app flower --port=5555
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: ssm-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - ssm-network
+    command: redis-server --appendonly yes
+
+  # HashiCorp Vault
+  vault:
+    image: vault:1.13.3
+    container_name: ssm-vault
+    ports:
+      - "8200:8200"
+    environment:
+      - VAULT_DEV_ROOT_TOKEN_ID=dev-root-token
+      - VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200
+    cap_add:
+      - IPC_LOCK
+    networks:
+      - ssm-network
+    command: server -dev
+
+  # Vault Initialization (runs once)
+  vault-init:
+    image: vault:1.13.3
+    container_name: ssm-vault-init
+    environment:
+      - VAULT_ADDR=http://vault:8200
+      - VAULT_TOKEN=dev-root-token
+    volumes:
+      - ./vault:/vault/config
+    depends_on:
+      - vault
+    networks:
+      - ssm-network
+    entrypoint: /bin/sh
+    command: >
+      -c "
+        sleep 5 &&
+        /vault/config/init-secrets.sh
+      "
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: ssm-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=ssm
+      - POSTGRES_PASSWORD=ssm-dev-password
+      - POSTGRES_DB=ssm_platform
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - ssm-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ssm -d ssm_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Prometheus (Metrics)
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: ssm-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - ssm-network
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+
+  # Grafana (Dashboards)
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: ssm-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    networks:
+      - ssm-network
+
+  # Jaeger (Tracing)
+  jaeger:
+    image: jaegertracing/all-in-one:1.52
+    container_name: ssm-jaeger
+    ports:
+      - "16686:16686"  # UI
+      - "4317:4317"    # OTLP gRPC
+      - "4318:4318"    # OTLP HTTP
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    networks:
+      - ssm-network
+
+  # Loki (Log Aggregation)
+  loki:
+    image: grafana/loki:2.9.2
+    container_name: ssm-loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./observability/loki-config.yml:/etc/loki/local-config.yaml:ro
+    networks:
+      - ssm-network
+    command: -config.file=/etc/loki/local-config.yaml
+
+  # Promtail (Log Collector)
+  promtail:
+    image: grafana/promtail:2.9.2
+    container_name: ssm-promtail
+    volumes:
+      - ./observability/promtail-config.yml:/etc/promtail/config.yml:ro
+      - /var/log:/var/log:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - ssm-network
+    command: -config.file=/etc/promtail/config.yml
+
+networks:
+  ssm-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+  vault-data:
+  postgres-data:
+  prometheus-data:
+  grafana-data:

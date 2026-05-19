@@ -1,0 +1,106 @@
+# SSM Platform - Minimal Docker Compose (without Vault)
+# Use this for quick testing while Vault image downloads
+
+services:
+  # SSM Platform API (FastAPI)
+  ssm-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ssm-api
+    ports:
+      - "8022:8022"
+    environment:
+      - APP_NAME=OneClickOps
+      - APP_VERSION=2.0.0
+      - ENVIRONMENT=development
+      - DEBUG=true
+      - LOG_FORMAT=text
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - JWT_SECRET=dev-jwt-secret-change-in-production
+      - JWT_EXPIRE_MINUTES=60
+      - AUTH_DISABLED=true
+      - VAULT_ENABLED=false
+      - DATABASE_URL=sqlite:///./ssm_platform.db
+    volumes:
+      - .:/app
+      - ./data:/app/data
+    depends_on:
+      - redis
+    networks:
+      - ssm-network
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8022 --reload
+
+  # Frontend UI
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ssm-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:8022/api/v1
+    depends_on:
+      - ssm-api
+    networks:
+      - ssm-network
+
+  # Celery Worker
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ssm-celery-worker
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+      - VAULT_ENABLED=false
+      - LOG_FORMAT=text
+    volumes:
+      - .:/app
+    depends_on:
+      - redis
+    networks:
+      - ssm-network
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2 -Q default,infrastructure,notifications
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: ssm-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - ssm-network
+    command: redis-server --appendonly yes
+
+  # Flower (Celery Monitoring)
+  flower:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ssm-flower
+    ports:
+      - "5555:5555"
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/1
+    depends_on:
+      - redis
+      - celery-worker
+    networks:
+      - ssm-network
+    command: celery -A app.tasks.celery_app flower --port=5555
+
+networks:
+  ssm-network:
+    driver: bridge
+
+volumes:
+  redis-data:

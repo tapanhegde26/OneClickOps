@@ -1,0 +1,41 @@
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: ssm-platform
+  description: Self-Service Model Platform for infrastructure provisioning
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+  tags:
+    - platform
+    - infrastructure
+    - kubernetes
+spec:
+  owner: platform-team
+  domain: platform-engineering
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: observability
+  description: Observability stack for monitoring and tracing
+  tags:
+    - monitoring
+    - observability
+spec:
+  owner: platform-team
+  domain: platform-engineering
+
+---
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: gitops
+  description: GitOps system for continuous deployment
+  tags:
+    - gitops
+    - argocd
+spec:
+  owner: platform-team
+  domain: infrastructure

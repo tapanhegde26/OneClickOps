@@ -1,0 +1,13 @@
+apiVersion: backstage.io/v1alpha1
+kind: Location
+metadata:
+  name: ssm-platform-catalog
+  description: SSM Platform catalog entities
+spec:
+  targets:
+    - ./domains.yaml
+    - ./systems.yaml
+    - ./components.yaml
+    - ./apis.yaml
+    - ./templates.yaml
+    - ./groups.yaml
